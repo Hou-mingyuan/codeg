@@ -1389,6 +1389,41 @@ export type InstanceId7 = string
  */
 export type InstallChannel = "official" | "selfInstalled"
 /**
+ * What the last update check heard from SRN about an official
+ * extension's installed revision, the most pressing first. Only shown (the
+ * detail's source card; a mark on the row when it is not `ok`): Codeg never
+ * stops an extension over it.
+ *
+ * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
+ * via the `definition` "SrnStatus".
+ */
+export type SrnStatus =
+  | {
+      kind: "notChecked"
+    }
+  | {
+      kind: "ok"
+    }
+  | {
+      kind: "itemUnavailable"
+    }
+  | {
+      kind: "revisionWithdrawn"
+    }
+  | {
+      kind: "approvalWithdrawn"
+    }
+  | {
+      kind: "consentMismatch"
+    }
+  | {
+      kind: "advisory"
+      /**
+       * The advisory's id.
+       */
+      id: string
+    }
+/**
  * The one status the row shows.
  */
 export type ExtensionStatus =
@@ -1400,13 +1435,6 @@ export type ExtensionStatus =
     }
   | {
       kind: "stopping"
-    }
-  | {
-      kind: "suspended"
-      reason: SuspensionReason
-    }
-  | {
-      kind: "tampered"
     }
   | {
       kind: "needsNewerCodeg"
@@ -1447,26 +1475,6 @@ export type ExtensionStatus =
     }
   | {
       kind: "active"
-    }
-/**
- * Why.
- */
-export type SuspensionReason =
-  | {
-      kind: "itemUnavailable"
-    }
-  | {
-      kind: "revisionWithdrawn"
-    }
-  | {
-      kind: "approvalWithdrawn"
-    }
-  | {
-      kind: "advisory"
-      /**
-       * The advisory's id.
-       */
-      id: string
     }
 /**
  * What the runtime is doing.
@@ -2010,24 +2018,6 @@ export type ExtensionId3 = string
  */
 export type PackageVersion5 = string
 /**
- * The eligibility check's result as of now: whether the files on disk
- * still match the record (plan §10.3 "资格复核").
- */
-export type IntegrityView =
-  | {
-      kind: "intact"
-    }
-  | {
-      kind: "tampered"
-      /**
-       * What did not match, for people.
-       */
-      message: string
-    }
-  | {
-      kind: "notChecked"
-    }
-/**
  * Extension id `<publisher>.<name>`: two segments of lowercase letters, digits and hyphens.
  *
  * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
@@ -2458,9 +2448,8 @@ export type NotifyTarget =
 /**
  * The one status a row of the extensions list shows, the most important
  * applicable one first in this order: pending cleanup, switching, stopping,
- * suspended, tampered, needs a newer Codeg, unsupported platform, paused for
- * a development link, disabled, settings need repair, needs Node.js,
- * errored, active.
+ * needs a newer Codeg, unsupported platform, paused for a development link,
+ * disabled, settings need repair, needs Node.js, errored, active.
  *
  * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
  * via the `definition` "ExtensionStatus".
@@ -2474,13 +2463,6 @@ export type ExtensionStatus1 =
     }
   | {
       kind: "stopping"
-    }
-  | {
-      kind: "suspended"
-      reason: SuspensionReason
-    }
-  | {
-      kind: "tampered"
     }
   | {
       kind: "needsNewerCodeg"
@@ -2872,26 +2854,6 @@ export type NavBadgeTone1 = "attention" | "error"
  */
 export type InstallChannel1 = "official" | "selfInstalled"
 /**
- * Whether the installed files still are what was consented to.
- *
- * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
- * via the `definition` "IntegrityView".
- */
-export type IntegrityView1 =
-  | {
-      kind: "intact"
-    }
-  | {
-      kind: "tampered"
-      /**
-       * What did not match, for people.
-       */
-      message: string
-    }
-  | {
-      kind: "notChecked"
-    }
-/**
  * The generation of a local development link. Bumped each time the link
  * is created or re-created, so a reload request that belongs to an older
  * link is dropped.
@@ -2944,6 +2906,13 @@ export type Message = Request | Notification | Response
  */
 export type RequestId1 = number | string
 /**
+ * The id of a request: an integer or a string.
+ *
+ * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
+ * via the `definition` "RequestId".
+ */
+export type RequestId2 = number | string
+/**
  * The answer to a request: exactly one of `result` (any JSON value, `null` included) and `error`. `id` is `null` only when the request's id could not be read.
  *
  * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
@@ -2960,13 +2929,6 @@ export type Response =
       id: RequestId2 | null
       error: ExtError1
     }
-/**
- * The id of a request: an integer or a string.
- *
- * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
- * via the `definition` "RequestId".
- */
-export type RequestId2 = number | string
 /**
  * Who a message is from.
  *
@@ -3463,29 +3425,6 @@ export type SlashCommandScope1 = "any" | "workspace" | "conversation"
  * via the `definition` "StatusBarAlignment".
  */
 export type StatusBarAlignment2 = "left" | "right"
-/**
- * Why SRN suspended an extension (plan §10.3 "guard").
- *
- * This interface was referenced by `CodegExtensionContractRoot`'s JSON-Schema
- * via the `definition` "SuspensionReason".
- */
-export type SuspensionReason1 =
-  | {
-      kind: "itemUnavailable"
-    }
-  | {
-      kind: "revisionWithdrawn"
-    }
-  | {
-      kind: "approvalWithdrawn"
-    }
-  | {
-      kind: "advisory"
-      /**
-       * The advisory's id.
-       */
-      id: string
-    }
 /**
  * Where a board task stands.
  */
@@ -6732,9 +6671,16 @@ export interface ExtensionListItem {
   channel: InstallChannel
   source: SourceView2
   /**
-   * Official channel: whether a maintainer approved this revision.
+   * Official channel: whether a maintainer approved this revision (as
+   * far as the last update check heard).
    */
   approved?: boolean | null
+  /**
+   * Official channel: what SRN said of the installed revision at the last
+   * update check. Shown only: it never stops the extension. `None` for a
+   * self-installed extension or a development link.
+   */
+  srnStatus?: SrnStatus | null
   status: ExtensionStatus
   /**
    * While `status` is `switching`: the version it switches to, when
@@ -6857,7 +6803,6 @@ export interface ExtensionDetail {
    * development link): hand it to `extensions_preview_install`.
    */
   sourceSpec?: SourceSpec | null
-  integrity: IntegrityView
   /**
    * Official channel: the SRN item and revision.
    */
@@ -6900,9 +6845,16 @@ export interface ExtensionListItem1 {
   channel: InstallChannel
   source: SourceView2
   /**
-   * Official channel: whether a maintainer approved this revision.
+   * Official channel: whether a maintainer approved this revision (as
+   * far as the last update check heard).
    */
   approved?: boolean | null
+  /**
+   * Official channel: what SRN said of the installed revision at the last
+   * update check. Shown only: it never stops the extension. `None` for a
+   * self-installed extension or a development link.
+   */
+  srnStatus?: SrnStatus | null
   status: ExtensionStatus
   /**
    * While `status` is `switching`: the version it switches to, when
@@ -8881,9 +8833,14 @@ export interface GitStatusResult {
    */
   isRepo: boolean
   /**
-   * The changed and untracked files.
+   * The changed and untracked files; at most 10,000 (see `truncated`).
    */
   entries: GitStatusEntry[]
+  /**
+   * API 1.4: whether the work tree has more changed and untracked files
+   * than the 10,000 in `entries` (the rest are left out).
+   */
+  truncated: boolean
 }
 /**
  * What the user consents to (see the module documentation for the exact
@@ -9524,6 +9481,15 @@ export interface InitializeResult {
    * Initial value of the navigation badge.
    */
   navBadges?: NavBadgeUpdate[]
+  /**
+   * API 1.4: the process tags every host API call made while one of its
+   * hook handlers runs with that `hook/run`'s id (the request's `hookRun`
+   * member). Codeg then applies the hook rule to a call only while the
+   * `hook/run` it names is unanswered. Absent or `false` (an older SDK):
+   * every call is held to the rule while any `hook/run` sent to the
+   * process is unanswered.
+   */
+  hookScopedCalls?: boolean
 }
 /**
  * What the process has handlers for. Ignored in `migrate` mode.
@@ -9821,6 +9787,17 @@ export interface Request {
    * The params: an object; may be left out when the method takes none.
    */
   params?: unknown
+  /**
+   * API 1.4, extension → host calls only: the `id` of the `hook/run`
+   * request this call is made on behalf of, when it is made while that
+   * hook's handler runs. Meaningful only from a process whose `initialize`
+   * answer set `hookScopedCalls`: Codeg then holds a call to the hook rule
+   * (`crate::api`, "When a method may be called") only while the
+   * `hook/run` it names is unanswered, so a call made elsewhere in the
+   * process meanwhile (an event handler, a command) is not. A member of
+   * the envelope rather than of `params`, so no method's params change.
+   */
+  hookRun?: RequestId2 | null
 }
 /**
  * A notification: a call without an `id`, which gets no response.
@@ -11345,7 +11322,7 @@ export interface WorkspaceBadgesResult {
 }
 
 /** The host API version (`x-codeg-api`): `codeg_extension::api::API_MAJOR` and `API_MINOR`. */
-export const CODEG_API_VERSION: ApiVersion = { major: 1, minor: 3 }
+export const CODEG_API_VERSION: ApiVersion = { major: 1, minor: 4 }
 
 /** The methods the Codeg window answers for a frame itself (`x-codeg-window-calls`). */
 export const FRAME_WINDOW_METHODS = [
