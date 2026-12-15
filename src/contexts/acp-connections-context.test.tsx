@@ -1243,6 +1243,72 @@ describe("AcpConnectionsProvider AIR session-failure lifecycle", () => {
     ])
   })
 
+  // codex-acp 2.14 rejects the prompt (-32003) with the record in the
+  // error's data: the backend sends the record, no `error`, then `rejected`.
+  it("tells the OS a rejected turn its record reported failed", async () => {
+    const handlers = await connectOwner()
+    emitAcpEvent(handlers, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "session_failure",
+      record: {
+        ...failure(
+          "t1:error",
+          1,
+          "error",
+          "Your API project has reached its spend limit."
+        ),
+        category: "limit",
+        actions: [],
+      },
+    })
+    h.notifyDesktop.mockClear()
+    emitAcpEvent(handlers, {
+      seq: 3,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "rejected",
+    })
+
+    expect(h.notifyDesktop).toHaveBeenCalledTimes(1)
+    expect(h.notifyDesktop).toHaveBeenCalledWith("error", expect.anything())
+    expect(h.tCalls).toContainEqual([
+      "notificationError",
+      {
+        agent: "Claude Code",
+        message: "Your API project has reached its spend limit.",
+      },
+    ])
+  })
+
+  // A rejection without a record told the OS through its own `error`.
+  it("adds nothing at a rejected turn with no record", async () => {
+    const handlers = await connectOwner()
+    emitAcpEvent(handlers, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+    h.notifyDesktop.mockClear()
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "turn_complete",
+      session_id: "sess-1",
+      stop_reason: "rejected",
+    })
+
+    expect(h.notifyDesktop).not.toHaveBeenCalled()
+  })
+
   it("notifies 'finished' for a clean turn only — never for a cancelled one", async () => {
     const handlers = await connectOwner()
     const turn = (seq: number, stop_reason: string) => {
@@ -3701,6 +3767,34 @@ describe("AcpConnectionsProvider liveMessage sink (mirror out of React)", () => 
     expect(order[0]).toBe("sink")
     expect(order.filter((x) => x === "sink")).toHaveLength(1)
     expect(order.indexOf("sink")).toBeLessThan(order.indexOf("notify"))
+  })
+
+  it("advances lastAppliedSeq on EVENT_APPLIED without waking key subscribers before the stream batch flushes", async () => {
+    const handlers = await connectOwner()
+    emitAcpEvent(handlers, {
+      seq: 1,
+      connection_id: "spawned-conn",
+      type: "status_changed",
+      status: "prompting",
+    })
+
+    let notifyCount = 0
+    const unsub = h.store!.subscribeKey(TAB, () => {
+      notifyCount += 1
+    })
+
+    // A content_delta queues into the 16ms streaming batch and synchronously
+    // dispatches EVENT_APPLIED to advance lastAppliedSeq. Subscribers must not
+    // be woken for the internal seq-dedup cursor alone.
+    emitAcpEvent(handlers, {
+      seq: 2,
+      connection_id: "spawned-conn",
+      type: "content_delta",
+      text: "hello",
+    })
+    expect(h.store!.getConnection(TAB)?.lastAppliedSeq).toBe(2)
+    expect(notifyCount).toBe(0)
+    unsub()
   })
 })
 

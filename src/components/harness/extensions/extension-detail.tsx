@@ -11,7 +11,8 @@
  *   that (restart, logs, fill in the settings, confirm, reinstall);
  * - the tabs (about, settings, grants and contributions, logs) beside the
  *   version card (its version, updates and the update check) and the source
- *   card (channel, review, integrity, data, install time, allowed sites).
+ *   card (channel, review, what the official center says of it, data,
+ *   install time, allowed sites).
  *
  * Reads `extensions_get`. Export name and props are final.
  */
@@ -31,7 +32,6 @@ import {
   Power,
   RefreshCw,
   RotateCw,
-  ScrollText,
   Settings,
   ShieldCheck,
   X,
@@ -71,7 +71,6 @@ import type {
   Contributes,
   ExtensionDetail,
   ExtensionListItem,
-  ExtensionStatus,
   InstanceId,
   PanelPlacement,
 } from "@/lib/extensions/types.gen"
@@ -81,7 +80,7 @@ import {
   ExtensionTile,
   GrantList,
   HighImpactMarks,
-  shortHash,
+  srnStatusIsAbnormal,
   useExtensionLabels,
 } from "./extension-parts"
 import { RowActionButton } from "./extension-row"
@@ -550,8 +549,9 @@ function VersionCard({
   )
 }
 
-/** Where it came from: channel, review, integrity, data, install time and
- *  the sites its panels may open. */
+/** Where it came from: channel, review, what the official center last said
+ *  of it (shown only), data, install time and the sites its panels may
+ *  open. */
 function SourceCard({
   item,
   detail,
@@ -568,8 +568,8 @@ function SourceCard({
     : item.dev
       ? item.dev.path
       : item.source.spec
-  const integrity = detail?.integrity ?? null
-  const hash = detail?.contentSha256 ?? null
+  const srn = item.srnStatus ?? null
+  const abnormal = srnStatusIsAbnormal(srn)
   return (
     <Card title={t("detail.source")}>
       <Row label={t("detail.channel")}>
@@ -595,36 +595,20 @@ function SourceCard({
           </span>
         </Row>
       )}
-      {integrity && (
-        <Row label={t("detail.integrity.label")}>
-          {integrity.kind === "notChecked" ? (
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {t("detail.integrity.devShort")}
-            </span>
-          ) : (
-            <span
-              title={hash ?? undefined}
-              className="min-w-0 flex-1 truncate font-mono text-xs"
-            >
-              {hash ? shortHash(hash) : null}
-            </span>
-          )}
-          {integrity.kind === "intact" ? (
-            <DiscoverMark tone="success" size="sm">
-              <Check aria-hidden="true" />
-              {t("detail.integrity.intactShort")}
-            </DiscoverMark>
-          ) : integrity.kind === "tampered" ? (
-            <DiscoverMark tone="danger" size="sm">
-              <span title={integrity.message}>
-                {t("detail.integrity.tamperedShort")}
-              </span>
-            </DiscoverMark>
-          ) : (
-            <DiscoverMark size="sm">
-              {t("detail.integrity.notCheckedShort")}
-            </DiscoverMark>
-          )}
+      {srn && (
+        <Row label={t("srnStatus.label")}>
+          <span
+            title={abnormal ? t("srnStatus.shownOnly") : undefined}
+            className={cn(
+              "min-w-0 truncate",
+              abnormal
+                ? "text-tone-warning"
+                : srn.kind === "notChecked" && "text-muted-foreground"
+            )}
+            data-srn-status={srn.kind}
+          >
+            {labels.srnStatus(srn)}
+          </span>
         </Row>
       )}
       {detail?.dataBytes != null && (
@@ -665,24 +649,14 @@ const STRIP_ICON_CLASS: Record<StripTone, string> = {
   danger: "bg-tone-danger/10 text-tone-danger",
 }
 
-/** The statuses that outrank changed files (the backend's `status_of`
- *  order): a row saying one of these keeps it over the detail's "tampered". */
-const ABOVE_TAMPERED = new Set<ExtensionStatus["kind"]>([
-  "pendingCleanup",
-  "switching",
-  "stopping",
-  "suspended",
-])
-
-/** What the extension's process is doing, and what to do about it. */
+/** What the extension's process is doing, and what to do about it; the
+ *  extension's own actions (on or off, and the rest) at its end. */
 function StatusStrip({
   item,
-  detail,
   tab,
   onTab,
 }: {
   item: ExtensionListItem
-  detail: ExtensionDetail | null
   tab: ExtensionDetailTab
   onTab: (tab: ExtensionDetailTab) => void
 }) {
@@ -691,20 +665,6 @@ function StatusStrip({
   const actions = useExtensionActions()
   const instance = item.instance
 
-  // No process, no Logs tab: a declarative extension can still be errored.
-  const logsButton = (label: string) =>
-    tab === "logs" || !item.runsCode ? null : (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="max-md:h-10"
-        onClick={() => onTab("logs")}
-      >
-        <ScrollText aria-hidden="true" />
-        {label}
-      </Button>
-    )
   const restartButton = (
     <Button
       type="button"
@@ -757,12 +717,7 @@ function StatusStrip({
       ]
         .filter(Boolean)
         .join(" · ")
-      buttons = (
-        <>
-          {restartButton}
-          {logsButton(t("actions.logs"))}
-        </>
-      )
+      buttons = restartButton
     } else if (runtime.kind === "notRunning") {
       glyph = hollow
       title =
@@ -770,18 +725,12 @@ function StatusStrip({
           ? t("badge.idle")
           : t("runtime.notRunning")
       meta = item.runtimeMode === "onDemand" ? t("strip.idleHint") : mode
-      buttons = logsButton(t("actions.logs"))
     } else if (runtime.kind === "errored") {
       tone = "danger"
       glyph = <XCircle className="size-4" />
       title = t("badge.errored")
       meta = runtime.message
-      buttons = (
-        <>
-          {logsButton(t("strip.viewLogs"))}
-          {restartButton}
-        </>
-      )
+      buttons = restartButton
     } else if (runtime.kind === "needsNode") {
       tone = "warning"
       glyph = <AlertTriangle className="size-4" />
@@ -791,7 +740,6 @@ function StatusStrip({
       glyph = spinner
       title = labels.runtime(runtime)
       meta = mode
-      buttons = logsButton(t("actions.logs"))
     }
   } else {
     switch (status.kind) {
@@ -824,21 +772,7 @@ function StatusStrip({
         glyph = <XCircle className="size-4" />
         title = t("badge.errored")
         meta = status.message
-        buttons = (
-          <>
-            {logsButton(t("strip.viewLogs"))}
-            {restartButton}
-          </>
-        )
-        break
-      case "tampered":
-        tone = "danger"
-        glyph = <XCircle className="size-4" />
-        meta =
-          detail?.integrity.kind === "tampered"
-            ? detail.integrity.message
-            : null
-        buttons = <RowActionButton item={item} action="reinstall" />
+        buttons = restartButton
         break
       case "switching":
       case "pendingCleanup":
@@ -873,7 +807,8 @@ function StatusStrip({
       >
         {glyph}
       </span>
-      <div className="min-w-0 flex-1">
+      {/* Wide enough to read, or the actions wrap under it. */}
+      <div className="min-w-0 flex-1 basis-48">
         <p
           className={cn(
             "text-sm font-semibold",
@@ -889,11 +824,10 @@ function StatusStrip({
           </p>
         )}
       </div>
-      {buttons && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {buttons}
-        </div>
-      )}
+      <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+        {buttons}
+        <ExtensionActions item={item} />
+      </div>
     </div>
   )
 }
@@ -929,7 +863,7 @@ function ReviewMark({ item }: { item: ExtensionListItem }) {
 
 /** What to do with the extension itself: enable or disable it, and the
  *  menu with the rest. A development link is not disabled, only unlinked. */
-function HeaderActions({ item }: { item: ExtensionListItem }) {
+function ExtensionActions({ item }: { item: ExtensionListItem }) {
   const t = useTranslations("extensions.U1")
   const actions = useExtensionActions()
   if (item.dev) {
@@ -1049,17 +983,10 @@ export function ExtensionDetailPane({
   const detail = shown?.value ?? null
   // The row is the fresher of the two: the list is read after every action
   // and on every change event.
-  const listed =
+  const item =
     list.value?.find((entry) => entry.instance === instance) ??
     detail?.item ??
     null
-  // Except for the files: the detail read checks them, the list does not.
-  const item =
-    listed &&
-    detail?.item.status.kind === "tampered" &&
-    !ABOVE_TAMPERED.has(listed.status.kind)
-      ? { ...listed, status: detail.item.status }
-      : listed
   const id = extensionIdOf(instance)
   const check = checks[id] ?? null
 
@@ -1115,7 +1042,7 @@ export function ExtensionDetailPane({
   if (!item) {
     return (
       <HarnessScroller className="h-full">
-        <div className={HARNESS_DETAIL_CLASS}>
+        <div className={cn(HARNESS_DETAIL_CLASS, "max-w-none")}>
           {back}
           {shown?.phase === "error" && shown.failure ? (
             <FailureNote>
@@ -1227,7 +1154,10 @@ export function ExtensionDetailPane({
     <HarnessScroller className="h-full">
       <article
         aria-labelledby="extension-detail-title"
-        className={cn(HARNESS_DETAIL_CLASS, "@container/detail space-y-4")}
+        className={cn(
+          HARNESS_DETAIL_CLASS,
+          "@container/detail max-w-none space-y-4"
+        )}
       >
         {back}
         <header className="flex min-w-0 items-start gap-4">
@@ -1263,55 +1193,55 @@ export function ExtensionDetailPane({
               </p>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <HeaderActions item={item} />
-          </div>
         </header>
 
-        <StatusStrip item={item} detail={detail} tab={tab} onTab={showTab} />
+        <StatusStrip item={item} tab={tab} onTab={showTab} />
 
         <Tabs
           value={tab}
           onValueChange={(value) => showTab(value as ExtensionDetailTab)}
-          className="min-w-0 gap-4"
+          className="min-w-0"
         >
-          <div className="border-b border-border/60">
-            <TabsList
-              variant="line"
-              aria-label={title}
-              className="-mb-px flex h-auto max-w-full justify-start gap-5 overflow-x-auto p-0 pb-px [scrollbar-width:none] group-data-horizontal/tabs:h-auto"
-            >
-              {tabs.map((value) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                  data-detail-tab={value}
-                  className="h-auto flex-none rounded-none px-0 pt-1 pb-2.5 text-sm group-data-horizontal/tabs:after:-bottom-px"
-                >
-                  {t(`tabs.${value}`)}
-                  {value === "settings" && settingsCount > 0 && (
-                    <span
-                      className={cn(
-                        "inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full px-1 text-2xs tabular-nums",
-                        waitsForSettings
-                          ? "bg-tone-warning/15 text-tone-warning"
-                          : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {settingsCount}
-                    </span>
-                  )}
-                  {value === "logs" && logsAlert && (
-                    <span
-                      aria-hidden="true"
-                      className="size-1.5 rounded-full bg-tone-danger"
-                    />
-                  )}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
+          {/* Beside the tabs' body when the detail is wide; above the tab
+              strip when it is not, so the version and the source are not
+              pushed under a long readme. */}
           <div className="grid min-w-0 grid-cols-1 items-start gap-4 @3xl/detail:grid-cols-[minmax(0,1fr)_17.5rem]">
+            <div className="min-w-0 border-b border-border/60 @3xl/detail:col-span-2">
+              <TabsList
+                variant="line"
+                aria-label={title}
+                className="-mb-px flex h-auto max-w-full justify-start gap-5 overflow-x-auto p-0 pb-px [scrollbar-width:none] group-data-horizontal/tabs:h-auto"
+              >
+                {tabs.map((value) => (
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    data-detail-tab={value}
+                    className="h-auto flex-none rounded-none px-0 pt-1 pb-2.5 text-sm group-data-horizontal/tabs:after:-bottom-px"
+                  >
+                    {t(`tabs.${value}`)}
+                    {value === "settings" && settingsCount > 0 && (
+                      <span
+                        className={cn(
+                          "inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full px-1 text-2xs tabular-nums",
+                          waitsForSettings
+                            ? "bg-tone-warning/15 text-tone-warning"
+                            : "bg-muted text-muted-foreground"
+                        )}
+                      >
+                        {settingsCount}
+                      </span>
+                    )}
+                    {value === "logs" && logsAlert && (
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 rounded-full bg-tone-danger"
+                      />
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
             <div className="min-w-0">
               {tabs.map((value) => (
                 <TabsContent key={value} value={value} className="min-w-0">
@@ -1321,7 +1251,7 @@ export function ExtensionDetailPane({
             </div>
             <aside
               aria-label={t("detail.info")}
-              className="min-w-0 space-y-4 @3xl/detail:sticky @3xl/detail:top-4"
+              className="order-first grid min-w-0 gap-4 @xl/detail:grid-cols-2 @3xl/detail:sticky @3xl/detail:top-4 @3xl/detail:order-none @3xl/detail:grid-cols-1"
             >
               <VersionCard item={item} detail={detail} check={check} />
               <SourceCard item={item} detail={detail} />
