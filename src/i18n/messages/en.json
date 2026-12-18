@@ -1264,7 +1264,7 @@
       "suppressUnstableFeaturesWarningAria": "Suppress the Codex under-development features warning",
       "suppressUnstableFeaturesWarningHint": "Hides codex's \"Under-development features enabled\" notice.",
       "sandboxGroupTitle": "Sandbox & approvals",
-      "sandboxGroupHint": "Thread defaults in the global ~/.codex/config.toml, shared with codex CLI and IDE. They only apply to turns codex starts itself (/goal, /review, /compact); ordinary prompts use the composer's preset. Restart a session to apply.",
+      "sandboxGroupHint": "Thread defaults in the global ~/.codex/config.toml, shared with codex CLI and IDE. Ordinary prompts use the composer's preset, and from codex-acp 2.16.1 its Workspace access and Auto review keep the extra writable folders and network access set here. Restart a session to apply.",
       "sandboxShadowedWarning": "config.toml sets default_permissions, so codex uses that permissions profile and ignores sandbox_mode. Remove default_permissions to use the controls below.",
       "sandboxPermissionsTableWarning": "config.toml has [permissions] profiles but no default_permissions, so codex won't start. Set default_permissions in the raw editor below.",
       "approvalPolicyLabel": "Approval policy",
@@ -1287,7 +1287,7 @@
       "sandboxMode_danger-full-access": "Full access (no sandbox)",
       "sandboxModeReadOnlyAcpWarning": "codex-acp 1.7–1.13 have no read-only sandbox: codeg sessions run workspace-writable, with every escalation still coming to you. Update to codex-acp 2.0+. codex CLI and IDE always honor read-only.",
       "sandboxModeHint": "On Windows, workspace write is downgraded to read-only unless codex's experimental Windows sandbox is enabled.",
-      "sandboxModeSeedsPresetHint": "Also picks the session's starting approval preset, so it affects ordinary prompts too: read-only → \"Read-only\". With approval policy never: danger-full-access → \"Full access\", workspace-write → \"Auto review\" (a model forwards only escalations it judges unsafe). Otherwise both → \"Workspace access\" (every escalation comes to you; \"Auto review\" before codex-acp 2.0). sandbox_mode unset → \"Auto review\". The composer's preset always wins.",
+      "sandboxModeSeedsPresetHint": "Also picks the session's starting approval preset, so it affects ordinary prompts too: read-only → \"Read-only\". With approval policy never: danger-full-access → \"Full access\", workspace-write → \"Auto review\" (a model forwards only escalations it judges unsafe). Otherwise both → \"Workspace access\" (every escalation comes to you; \"Auto review\" before codex-acp 2.0). sandbox_mode unset → \"Auto review\"; from codex-acp 2.16.1, what codex resolves for the workspace (a project's .codex/config.toml can set it), else \"Auto review\". The composer's preset always wins.",
       "writableRootsLabel": "Extra writable folders",
       "writableRootsHint": "One absolute path per line, in addition to the working directory.",
       "sandboxRootsRelativeError": "Must be an absolute path — codex resolves relative entries against ~/.codex: {path}",
@@ -3633,6 +3633,7 @@
           "sessionLoadUnavailable": "{agent} couldn't restore this session — it may have ended or the agent stopped. Reload to retry, or start a new conversation.",
           "sessionLoadBusy": "This session is open elsewhere. If another {agent} client (the app, the CLI or an IDE extension) has it, close it there or quit that client, then reload. If you just forked it, reload in about a minute.",
           "sessionLoadProviderMismatch": "This conversation was started with a different model provider than the one {agent} uses now, and {agent} only continues a conversation on its own provider. Switch back to that provider in {agent}'s settings and reload, or start a new conversation. ({detail})",
+          "sessionLoadPermissionsMismatch": "{agent} can't reopen this conversation: the permissions it was saved with match none of the modes {agent} offers now, for example because a managed policy has since removed that mode. Set a sandbox mode in {agent}'s settings and reload, or start a new conversation.",
           "sessionArchived": "The previous session was archived on the {agent} side. Run {command} in a terminal to restore it and reload, or start a new conversation.",
           "turnFailedRefusal": "{agent} refused to continue this turn. This often indicates a backend or gateway error — check the agent's logs.",
           "turnFailedMaxTokens": "{agent} reached the maximum token limit for this turn.",
@@ -4750,7 +4751,7 @@
     "listSeparator": ", ",
     "manageOnComputer": {
       "title": "Manage it on the computer",
-      "embedded": "You're reaching this computer through a relay. To turn access methods on or off, or to pair or remove devices, use Codeg on the computer itself.",
+      "embedded": "You're reaching this Codeg through a relay. To turn access methods on or off, or to pair or remove devices, open Codeg directly instead of through a relay: on the computer it runs on, or by direct access.",
       "elsewhere": "This window is connected to another host. Manage its remote access on that host."
     },
     "dialogs": {
@@ -4759,7 +4760,8 @@
         "deviceTitle": "Rename device",
         "relayTitle": "Rename relay",
         "label": "Name",
-        "save": "Save"
+        "save": "Save",
+        "description": "The name is only used on this computer."
       },
       "removeDevice": {
         "title": "Remove “{name}”?",
@@ -4806,7 +4808,8 @@
         "key_rejected": "Access key rejected; paste the relay link again",
         "not_a_relay": "Not a codeg-relay, or an incompatible version",
         "unreachable": "Can't reach the relay; retrying…",
-        "other": "Connection problem; retrying…"
+        "other": "Connection problem; retrying…",
+        "identity_unavailable": "Can't read this computer's relay identity (is the keychain locked?); retrying…"
       },
       "own": {
         "problems": {
@@ -4833,6 +4836,7 @@
         "added": "Added {name}",
         "badge": "Self-hosted",
         "menu": "More for {name}",
+        "add": "Add",
         "addTitle": "Add self-hosted relay",
         "linkHint": "Paste the link the relay printed when it first started."
       },
@@ -4883,6 +4887,35 @@
         "confirm": "Turn on",
         "hint": "Choose one close to you and your devices; paired devices follow when you change it",
         "refreshHint": "Measure this computer's latency to each region again"
+      },
+      "commandError": {
+        "srn_signed_out": "Sign in to SpaceRing first.",
+        "srn_needs_scope": "SpaceRing needs re-authorization to use the relay.",
+        "srn_host_removed": "This computer was removed in the SpaceRing console.",
+        "srn_host_limit": "Your SpaceRing plan has no room for another computer.",
+        "srn_host_taken": "This computer is registered to another SpaceRing account.",
+        "key_rejected": "Access key rejected; paste the relay link again.",
+        "not_a_relay": "Not a codeg-relay, or an incompatible version.",
+        "unreachable": "Couldn't reach the relay. Check the network and try again.",
+        "other": "The relay couldn't do that right now. Try again.",
+        "srn_region_unknown": "That SpaceRing region is no longer offered. Choose another one.",
+        "srn_region_retired": "That SpaceRing region is being retired and can't be chosen. Choose another one.",
+        "relay_unavailable": "Relay access is still starting up. Try again in a moment.",
+        "shared_token_required": "This browser is signed in as one of the devices, so it can't change who may connect. That takes the access token itself, or Codeg on the computer it runs on.",
+        "not_found": "That's no longer there; it may have just been removed elsewhere.",
+        "identity_unavailable": "Can't read this computer's relay identity (is the keychain locked?). Unlock it and try again."
+      },
+      "enableError": {
+        "srn_signed_out": "Couldn't turn on SpaceRing relay: sign in to SpaceRing first.",
+        "srn_needs_scope": "Couldn't turn on SpaceRing relay: SpaceRing needs re-authorization to use the relay.",
+        "srn_host_removed": "Couldn't turn on SpaceRing relay: this computer was removed in the SpaceRing console.",
+        "srn_host_limit": "Couldn't turn on SpaceRing relay: your plan has no room for another computer.",
+        "srn_host_taken": "Couldn't turn on SpaceRing relay: this computer is registered to another SpaceRing account.",
+        "key_rejected": "Couldn't turn on SpaceRing relay: the relay refused this computer's key.",
+        "not_a_relay": "Couldn't turn on SpaceRing relay: the relay's version isn't compatible.",
+        "unreachable": "Couldn't turn on SpaceRing relay: SpaceRing can't be reached. Check the network and try again.",
+        "other": "Couldn't turn on SpaceRing relay. Try again in a moment.",
+        "identity_unavailable": "Couldn't turn on SpaceRing relay: can't read this computer's relay identity (is the keychain locked?)."
       }
     },
     "advanced": {
@@ -4968,7 +5001,9 @@
       "viaRelayBadge": "QR paired",
       "pushBadge": "Notifications",
       "menu": "More for {name}",
-      "removeAllDirect": "Remove all direct-access browsers"
+      "removeAllDirect": "Remove all direct-access browsers",
+      "loading": "Loading devices…",
+      "relayUnavailable": "Couldn't read the devices paired by QR code."
     },
     "description": "Use the Codeg on this computer from your phone or another computer.",
     "expand": "Expand",
@@ -4976,7 +5011,6 @@
     "methods": {
       "title": "Connection methods",
       "description": "Turn on several at once; devices pick whichever one can connect.",
-      "addOwn": "Add self-hosted relay",
       "addOwnHint": "Runs on your own server, so data only passes through your machines ({count}/{max})"
     },
     "status": {
@@ -5007,7 +5041,9 @@
       },
       "signInAgain": "Sign in again",
       "reauthorize": "Re-authorize",
-      "chooseRegion": "Choose a region"
+      "chooseRegion": "Choose a region",
+      "openConsole": "Open SpaceRing console",
+      "clockSkew": "This computer's clock is about {minutes} min off from SpaceRing's; pairing and sign-in may fail. Turn on automatic time in your system settings."
     }
   },
   "RemoteAccess": {
@@ -5078,7 +5114,10 @@
       "addedTitle": "Added {device}",
       "addedDescription": "Next time, just open it on the phone (tip: “Add to Home Screen” in the phone's browser). You can remove it any time under Settings → Remote access → Devices.",
       "addAnother": "Add another",
-      "finish": "Done"
+      "finish": "Done",
+      "qrPairingLabel": "QR code to pair a device",
+      "qrAddressLabel": "QR code with the direct-access address",
+      "needsAccessToken": "confirming with the access token is needed"
     },
     "approval": {
       "title": "Add this device?",
@@ -5092,7 +5131,24 @@
       "allow": "Allow",
       "decideFailed": "Couldn't send the answer: {message}",
       "via": "Via {relay}",
-      "matchHint": "Click Allow only if both match"
+      "matchHint": "Click Allow only if both match",
+      "fullControl": "This device will be able to fully control this computer. Removing it later only cuts off its access; it can't undo changes it has already made.",
+      "answerFailed": "Your answer didn't go through. Try again."
+    },
+    "srnSignOut": {
+      "title": "Sign out of SpaceRing?",
+      "description": "SpaceRing relay is on for this computer. Devices connected through SpaceRing will be disconnected and can't reconnect until you sign in again.",
+      "confirm": "Sign out",
+      "cancel": "Cancel"
+    },
+    "sharedToken": {
+      "title": "Enter the access token to confirm this action",
+      "description": "This browser was added as a device through direct access, and a device can't manage remote access by itself. Enter this Codeg's access token to confirm. It's used only for this action and isn't saved.",
+      "label": "Access token",
+      "confirm": "Confirm",
+      "cancel": "Cancel",
+      "wrongToken": "That access token wasn't accepted. Check it and try again.",
+      "notSharedToken": "That's a device's token, not this Codeg's access token."
     }
   },
   "DirectoryBrowser": {
@@ -6157,7 +6213,9 @@
     "networkError": "the push service couldn't be reached",
     "lastFailure": "Last push failed: {time} · {reason}",
     "expired": "The subscription has expired. Turn push on again.",
-    "limitations": "iOS needs 16.4 or later, with this page added to the Home Screen first. Chrome receives push through FCM, which the computer must be able to reach; on networks in mainland China it usually can't."
+    "limitations": "iOS needs 16.4 or later, with this page added to the Home Screen first. Chrome receives push through FCM, which the computer must be able to reach; on networks in mainland China it usually can't.",
+    "homeScreenRequired": "On iPhone and iPad, push works only once this page is on the Home Screen: tap Share, choose “Add to Home Screen”, then open Codeg from there (iOS 16.4 or later).",
+    "unsupported": "This browser can't receive push notifications."
   },
   "LiveFeedback": {
     "placeholder": "Send a note to {agent} while it works…",
@@ -14091,7 +14149,7 @@
       },
       "encrypted": {
         "title": "End-to-end encrypted",
-        "text": "The relay only forwards ciphertext and can't see your code or conversations"
+        "text": "Connections are end-to-end encrypted; the relay only forwards ciphertext"
       },
       "regions": {
         "title": "Multiple regions",
@@ -14110,7 +14168,7 @@
     },
     "manageOnComputer": {
       "title": "Manage the SpaceRing account on the computer",
-      "text": "Signing in to or out of SpaceRing only works on the computer this Codeg runs on, not through a relay or a remote window."
+      "text": "Signing in to or out of SpaceRing only works in Codeg opened directly (on the computer it runs on, or by direct access), not through a relay or a remote window."
     }
   },
   "SrnCallback": {
@@ -14121,7 +14179,8 @@
     "declined": "The sign-in was declined.",
     "invalid": "This sign-in link is incomplete or has already been used. Start again from Settings.",
     "failed": "The sign-in could not be finished.",
-    "backToSettings": "Back to settings"
+    "backToSettings": "Back to settings",
+    "needsAccessToken": "Completing the sign-in from this browser needs this Codeg's access token. Start signing in again from Settings."
   },
   "UsageLimits": {
     "tabLimits": "Limits",

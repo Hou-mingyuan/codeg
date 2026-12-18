@@ -7,7 +7,7 @@
 // for 90 days (of this computer being on) go on their own.
 
 import { useState } from "react"
-import { Laptop, Pencil, Plus, Smartphone, Trash2 } from "lucide-react"
+import { Laptop, Loader2, Pencil, Plus, Smartphone, Trash2 } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 
@@ -105,15 +105,13 @@ function RelayDeviceRow({
 
   let seen: React.ReactNode
   if (device.online) {
+    // The icon's corner dot already says it is online.
     seen = (
-      <>
-        <StatusDot tone="ok" />
-        <span>
-          {via
-            ? t("onlineVia", { relay: relayDisplayName(via, lt) })
-            : t("online")}
-        </span>
-      </>
+      <span>
+        {via
+          ? t("onlineVia", { relay: relayDisplayName(via, lt) })
+          : t("online")}
+      </span>
     )
   } else if (device.lastSeenAt !== null) {
     seen = (
@@ -240,12 +238,7 @@ function DirectDeviceRow({
 
   let seen: React.ReactNode
   if (device.online) {
-    seen = (
-      <>
-        <StatusDot tone="ok" />
-        <span>{t("onlineDirect")}</span>
-      </>
-    )
+    seen = <span>{t("onlineDirect")}</span>
   } else if (device.lastSeenAt !== null) {
     seen = (
       <span>
@@ -347,7 +340,8 @@ export function DevicesSection({
   onAdd,
 }: {
   relayStatus: RelayStatus | null | undefined
-  devices: RelayDevice[] | undefined
+  /** `undefined` while loading; `null` when they could not be read. */
+  devices: RelayDevice[] | null | undefined
   refreshDevices: () => Promise<void>
   /** `undefined` while loading; `null` when they could not be read. */
   directDevices: DirectDevice[] | null | undefined
@@ -370,6 +364,10 @@ export function DevicesSection({
   const relayList = devices ?? []
   const directList = directDevices ?? []
   const total = relayList.length + directList.length
+  // "No devices yet" only once both lists are known: not while one is
+  // still being read, nor when one could not be read.
+  const loading = devices === undefined || directDevices === undefined
+  const unreadable = devices === null || directDevices === null
   const online =
     relayList.filter((d) => d.online).length +
     directList.filter((d) => d.online).length
@@ -410,6 +408,11 @@ export function DevicesSection({
     <>
       {selfRemoved ? <Notice>{t("selfRemoved")}</Notice> : null}
       {limitNote && !selfRemoved ? <Notice>{limitNote}</Notice> : null}
+      {devices === null ? (
+        <p className="px-4 py-2.5 text-xs text-muted-foreground">
+          {t("relayUnavailable")}
+        </p>
+      ) : null}
       {directDevices === null ? (
         <p className="px-4 py-2.5 text-xs text-muted-foreground">
           {t("directUnavailable")}
@@ -419,7 +422,22 @@ export function DevicesSection({
   )
 
   let body: React.ReactNode
-  if (total === 0) {
+  if (total === 0 && loading) {
+    body = (
+      <>
+        {notices}
+        <p
+          role="status"
+          className="flex items-center justify-center gap-1.5 px-4 py-7 text-xs text-muted-foreground"
+        >
+          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          {t("loading")}
+        </p>
+      </>
+    )
+  } else if (total === 0 && unreadable) {
+    body = notices
+  } else if (total === 0) {
     body = (
       <>
         {notices}

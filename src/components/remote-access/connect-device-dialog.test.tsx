@@ -66,8 +66,16 @@ vi.mock("@/lib/relay/embedded", () => ({ isRelayEmbedded: () => false }))
 vi.mock("next/navigation", () => ({ usePathname: () => "/workspace" }))
 // The code itself is the library's business; what it encodes is ours.
 vi.mock("qrcode.react", () => ({
-  QRCodeSVG: ({ value }: { value: string }) => (
-    <div data-testid="qr" data-value={value} />
+  QRCodeSVG: ({
+    value,
+    role,
+    "aria-label": label,
+  }: {
+    value: string
+    role?: string
+    "aria-label"?: string
+  }) => (
+    <div data-testid="qr" data-value={value} role={role} aria-label={label} />
   ),
 }))
 
@@ -76,16 +84,18 @@ import { RemoteAccessApprovalHost } from "./approval-host"
 import { resetAnsweredApprovals } from "./approval-queue"
 import enMessages from "@/i18n/messages/en.json"
 
-const LINK = "https://relay.spacering.net/#pair=one"
-const NEXT_LINK = "https://relay.spacering.net/#pair=two"
+const LINK = "https://relay.codeg.app/#pair=one"
+const NEXT_LINK = "https://relay.codeg.app/#pair=two"
 const OFFICE_LINK = "https://relay.office.example/#pair=one"
+/** A link as the dialog shows it: with the app's language for the Shell. */
+const shown = (link: string) => link.replace("/#", "/?hl=en#")
 
 function link(overrides: Partial<RelayLinkStatus> = {}): RelayLinkStatus {
   return {
     id: "srn",
     kind: "srn",
     name: "SpaceRing",
-    url: "https://relay.spacering.net",
+    url: "https://relay.codeg.app",
     enabled: true,
     state: "online",
     error: null,
@@ -104,6 +114,7 @@ function relayStatus(overrides: Partial<RelayStatus> = {}): RelayStatus {
     srn: { signedIn: true, needsScope: false, displayName: "me" },
     links: [link()],
     maxOwnRelays: 5,
+    clockSkewSecs: null,
     onlineDevices: 0,
     pairing: null,
     srnRegion: srnRegionStatus(),
@@ -193,8 +204,14 @@ afterEach(() => {
 describe("ConnectDeviceDialog", () => {
   it("arms a pairing when opened and shows its link", async () => {
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
     expect(relayApi.startRelayPairing).toHaveBeenCalledTimes(1)
+    // Named for a screen reader.
+    expect(
+      screen.getByRole("img", {
+        name: enMessages.RemoteAccess.connect.qrPairingLabel,
+      })
+    ).toBe(screen.getByTestId("qr"))
     expect(screen.getByText(TITLE)).toBeInTheDocument()
     expect(screen.getByText("Waiting for a scan…")).toBeInTheDocument()
     expect(screen.getByText("New code in 5:00")).toBeInTheDocument()
@@ -210,7 +227,7 @@ describe("ConnectDeviceDialog", () => {
 
   it("lets go of pairing when closed, under the holder it started with", async () => {
     const view = mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
     const holder = relayApi.startRelayPairing.mock.calls[0][0]
     expect(holder).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
     view.setOpen(false)
@@ -237,7 +254,7 @@ describe("ConnectDeviceDialog", () => {
     await waitFor(() => expect(screen.getAllByTestId("qr")).toHaveLength(2))
     expect(
       screen.getAllByTestId("qr").map((qr) => qr.getAttribute("data-value"))
-    ).toEqual([LINK, LINK])
+    ).toEqual([shown(LINK), shown(LINK)])
     const [[a], [b]] = relayApi.startRelayPairing.mock.calls
     expect(a).not.toBe(b)
     expect(holders).toEqual(new Set([a, b]))
@@ -247,7 +264,7 @@ describe("ConnectDeviceDialog", () => {
       expect(relayApi.cancelRelayPairing).toHaveBeenCalledWith(a)
     )
     expect(holders).toEqual(new Set([b]))
-    expect(qrValue()).toBe(LINK)
+    expect(qrValue()).toBe(shown(LINK))
 
     second.setOpen(false)
     await waitFor(() => expect(holders.size).toBe(0))
@@ -259,7 +276,7 @@ describe("ConnectDeviceDialog", () => {
     const shared = pairing()
     relayApi.startRelayPairing.mockResolvedValue(shared)
     const view = mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
     const holder = relayApi.startRelayPairing.mock.calls[0][0]
 
     await act(async () => {
@@ -267,7 +284,7 @@ describe("ConnectDeviceDialog", () => {
     })
     expect(relayApi.startRelayPairing).toHaveBeenCalledTimes(2)
     expect(relayApi.startRelayPairing).toHaveBeenLastCalledWith(holder)
-    expect(qrValue()).toBe(LINK)
+    expect(qrValue()).toBe(shown(LINK))
 
     view.setOpen(false)
     await waitFor(() =>
@@ -287,17 +304,17 @@ describe("ConnectDeviceDialog", () => {
         pairing({ link: NEXT_LINK, expiresAt: ours.expiresAt + 1_000 })
       )
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
 
     relayApi.getRelayStatus.mockResolvedValue(relayStatus({ pairing: ours }))
     await act(async () => emit("relay://status-changed"))
     await flush()
-    expect(qrValue()).toBe(LINK)
+    expect(qrValue()).toBe(shown(LINK))
     expect(relayApi.startRelayPairing).toHaveBeenCalledTimes(1)
 
     relayApi.getRelayStatus.mockResolvedValue(relayStatus())
     await act(async () => emit("relay://status-changed"))
-    await waitFor(() => expect(qrValue()).toBe(NEXT_LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(NEXT_LINK)))
     expect(relayApi.startRelayPairing).toHaveBeenCalledTimes(2)
   })
 
@@ -326,7 +343,7 @@ describe("ConnectDeviceDialog", () => {
     // Renewals answer with the same pairing.
     relayApi.startRelayPairing.mockResolvedValue(pairing())
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
 
     await act(async () => {
       vi.advanceTimersByTime(65_000)
@@ -345,7 +362,7 @@ describe("ConnectDeviceDialog", () => {
     )
     const calls = relayApi.startRelayPairing.mock.calls.length
     fireEvent.click(screen.getByRole("button", { name: "Regenerate" }))
-    await waitFor(() => expect(qrValue()).toBe(NEXT_LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(NEXT_LINK)))
     expect(relayApi.startRelayPairing).toHaveBeenCalledTimes(calls + 1)
     expect(screen.queryByText("QR code expired")).toBeNull()
   })
@@ -354,7 +371,7 @@ describe("ConnectDeviceDialog", () => {
    *  announces it: the code follows without asking again. */
   it("takes a secret the backend armed after its own", async () => {
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
 
     relayApi.getRelayStatus.mockResolvedValue(
       relayStatus({
@@ -365,7 +382,7 @@ describe("ConnectDeviceDialog", () => {
       })
     )
     await act(async () => emit("relay://status-changed"))
-    await waitFor(() => expect(qrValue()).toBe(NEXT_LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(NEXT_LINK)))
     expect(relayApi.startRelayPairing).toHaveBeenCalledTimes(1)
   })
 
@@ -398,7 +415,7 @@ describe("ConnectDeviceDialog", () => {
       })
     )
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
     const chooser = () =>
       screen.getByRole("combobox", { name: "Relay the QR code opens through" })
     await waitFor(() =>
@@ -408,7 +425,7 @@ describe("ConnectDeviceDialog", () => {
     await user.click(chooser())
     let list = await screen.findByRole("listbox")
     await user.click(within(list).getByRole("option", { name: "Office relay" }))
-    expect(qrValue()).toBe(OFFICE_LINK)
+    expect(qrValue()).toBe(shown(OFFICE_LINK))
     expect(chooser()).toHaveTextContent("Via Office relay")
 
     await user.click(chooser())
@@ -416,7 +433,7 @@ describe("ConnectDeviceDialog", () => {
     await user.click(
       within(list).getByRole("option", { name: "SpaceRing · Korea" })
     )
-    expect(qrValue()).toBe(LINK)
+    expect(qrValue()).toBe(shown(LINK))
   })
 
   /** Relay access is on whenever some relay is switched on, which is done in
@@ -445,7 +462,7 @@ describe("ConnectDeviceDialog", () => {
    *  hold let go) until one is back. */
   it("marks the code dead when its relay drops, and takes a new one after", async () => {
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
 
     relayApi.getRelayStatus.mockResolvedValue(
       relayStatus({ links: [link({ state: "connecting" })] })
@@ -463,7 +480,7 @@ describe("ConnectDeviceDialog", () => {
     )
     relayApi.getRelayStatus.mockResolvedValue(relayStatus())
     await act(async () => emit("relay://status-changed"))
-    await waitFor(() => expect(qrValue()).toBe(NEXT_LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(NEXT_LINK)))
     expect(screen.getByText("Waiting for a scan…")).toBeInTheDocument()
   })
 
@@ -551,7 +568,7 @@ describe("ConnectDeviceDialog", () => {
       bindHost: "0.0.0.0",
     })
     mount()
-    await waitFor(() => expect(qrValue()).toBe(LINK))
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Direct access/ }))
     expect(await screen.findByText("Direct access is off")).toBeInTheDocument()
 
@@ -576,7 +593,7 @@ describe("ConnectDeviceDialog", () => {
 
     it("is answered inline: verify, allow, added, add another", async () => {
       mount()
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask()
       expect(screen.queryByText(TITLE)).toBeNull()
       expect(screen.queryByRole("tab")).toBeNull()
@@ -605,7 +622,7 @@ describe("ConnectDeviceDialog", () => {
     it("closes from added with Done", async () => {
       const onOpenChange = vi.fn()
       mount(true, onOpenChange)
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask()
       fireEvent.click(screen.getByRole("button", { name: "Allow" }))
       await screen.findByText("Added Phone a")
@@ -613,10 +630,21 @@ describe("ConnectDeviceDialog", () => {
       expect(onOpenChange).toHaveBeenCalledWith(false)
     })
 
+    /** Allowing gives the device the whole computer; removing it later
+     *  does not undo what it did. Said where the person decides. */
+    it("says what allowing gives the device", async () => {
+      mount()
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
+      await ask()
+      expect(screen.getByTestId("relay-approval-scope")).toHaveTextContent(
+        enMessages.RemoteAccess.approval.fullControl
+      )
+    })
+
     it("cannot be dismissed while asking", async () => {
       const onOpenChange = vi.fn()
       mount(true, onOpenChange)
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask()
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
       expect(onOpenChange).not.toHaveBeenCalled()
@@ -625,7 +653,7 @@ describe("ConnectDeviceDialog", () => {
 
     it("goes back to waiting after Deny", async () => {
       mount()
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask()
       fireEvent.click(screen.getByRole("button", { name: "Deny" }))
       await waitFor(() =>
@@ -637,7 +665,7 @@ describe("ConnectDeviceDialog", () => {
 
     it("goes back to waiting when resolved elsewhere", async () => {
       mount()
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask()
       await act(async () => emit("relay://approval-resolved", { id: "a" }))
       expect(await screen.findByText(TITLE)).toBeInTheDocument()
@@ -649,7 +677,7 @@ describe("ConnectDeviceDialog", () => {
     it("points at the device list when there is no room", async () => {
       const onOpenChange = vi.fn()
       mount(true, onOpenChange)
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask(approval("a", { noCapacity: true }))
       expect(screen.queryByRole("button", { name: "Allow" })).toBeNull()
       expect(
@@ -672,7 +700,7 @@ describe("ConnectDeviceDialog", () => {
           <ConnectDeviceDialog open onOpenChange={() => {}} />
         </NextIntlClientProvider>
       )
-      await waitFor(() => expect(qrValue()).toBe(LINK))
+      await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
       await ask()
       await flush()
       expect(screen.getAllByText(ASK)).toHaveLength(1)

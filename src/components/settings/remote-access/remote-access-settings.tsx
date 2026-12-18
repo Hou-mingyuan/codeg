@@ -15,19 +15,13 @@
 // - anywhere else (a remote workspace window): the same note, as the remote
 //   access shown would not be this computer's.
 
-import { useState, useSyncExternalStore } from "react"
-import { Laptop, Plus } from "lucide-react"
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { Laptop } from "lucide-react"
 import { useTranslations } from "next-intl"
 
 import { ConnectDeviceDialog } from "@/components/remote-access/connect-device-dialog"
-import { Button } from "@/components/ui/button"
+import { useChooseSrnRegionRequests } from "@/components/remote-access/helpers"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { isRelayEmbedded } from "@/lib/relay/embedded"
 import {
   hasRemoteAccessUi,
@@ -49,7 +43,7 @@ import {
   SrnRelayRow,
 } from "./relay-access-card"
 import { onlineRelayLinks, ownLinksOf, srnLinkOf } from "./relay-text"
-import { SrnRegionDialog } from "./srn-region"
+import { measureRegionsQuietly, SrnRegionDialog } from "./srn-region"
 import { useDirectAccess, type DirectAccessMode } from "./use-direct-access"
 import { useSrnSwitch } from "./use-srn-switch"
 
@@ -105,6 +99,10 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
   const directToggle = useDirectToggle(direct)
   const { status: relayStatus, refresh: refreshRelay } = useRelayStatus()
   const srn = useSrnSwitch(relayStatus, refreshRelay)
+  // "Turn on with SpaceRing" in the status bar, with no region chosen yet,
+  // comes here for the region (the dialog turns SpaceRing on).
+  const { setChoosingRegion } = srn
+  useChooseSrnRegionRequests(() => setChoosingRegion(true))
   const { devices, refresh: refreshDevices } = useRelayDevices()
   const directClients = useDirectAccessClients()
   const { devices: directDevices, refresh: refreshDirectDevices } =
@@ -112,7 +110,6 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
   const [connectOpen, setConnectOpen] = useState(false)
   const [rotateOpen, setRotateOpen] = useState(false)
   const [srnOpen, setSrnOpen] = useState(false)
-  const [addingRelay, setAddingRelay] = useState(false)
 
   const served = mode === "served"
   // Served, the page itself came in through direct access: it is on even
@@ -121,10 +118,14 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
   const relayOnline = onlineRelayLinks(relayStatus).length > 0
   const own = ownLinksOf(relayStatus)
   const maxOwn = relayStatus?.maxOwnRelays ?? 5
-  const anyOn =
-    directOn ||
-    (srnLinkOf(relayStatus)?.enabled ?? false) ||
-    own.some((link) => link.enabled)
+  const srnOn = srnLinkOf(relayStatus)?.enabled ?? false
+  const anyOn = directOn || srnOn || own.some((link) => link.enabled)
+
+  // With SpaceRing on, the region picker's latencies are measured as the
+  // page opens, in the background, so they are there when it is opened.
+  useEffect(() => {
+    if (srnOn) void measureRegionsQuietly()
+  }, [srnOn])
   const devicesInUse =
     (relayStatus?.onlineDevices ?? 0) + (directOn ? (directClients ?? 0) : 0)
   const devicesAdded = (devices?.length ?? 0) + (directDevices?.length ?? 0)
@@ -139,18 +140,6 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
     if (direct.status) setRotateOpen(true)
     else void direct.regenerateToken()
   }
-
-  const addRelayButton = (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled={!relayStatus || own.length >= maxOwn || addingRelay}
-      onClick={() => setAddingRelay(true)}
-    >
-      <Plus className="size-3.5" aria-hidden="true" />
-      {t("methods.addOwn")}
-    </Button>
-  )
 
   return (
     <>
@@ -170,20 +159,6 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
       <Section
         title={t("methods.title")}
         description={t("methods.description")}
-        aside={
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* A disabled button takes no pointer events: the span
-                    keeps the tooltip saying why. */}
-                <span className="shrink-0">{addRelayButton}</span>
-              </TooltipTrigger>
-              <TooltipContent>
-                {t("methods.addOwnHint", { count: own.length, max: maxOwn })}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        }
       >
         <SrnRelayRow
           status={relayStatus}
@@ -200,13 +175,12 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
           onToggle={directToggle.toggle}
           onRequestRotateToken={requestRotateToken}
         />
-        {addingRelay ? (
-          <AddOwnRelayRow
-            max={maxOwn}
-            onDone={() => setAddingRelay(false)}
-            refresh={refreshRelay}
-          />
-        ) : null}
+        <AddOwnRelayRow
+          count={own.length}
+          max={maxOwn}
+          disabled={!relayStatus || own.length >= maxOwn}
+          refresh={refreshRelay}
+        />
       </Section>
 
       <DevicesSection
@@ -236,6 +210,7 @@ function RemoteAccessContent({ mode }: { mode: DirectAccessMode }) {
         onConfirm={() => void direct.regenerateToken()}
       />
       {directToggle.dialog}
+      {srn.tokenDialog}
       {srn.choosingRegion && relayStatus ? (
         <SrnRegionDialog
           status={relayStatus}

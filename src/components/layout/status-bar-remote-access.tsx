@@ -58,6 +58,10 @@ import {
 } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import { ConnectDeviceDialog } from "@/components/remote-access/connect-device-dialog"
+import {
+  isSharedTokenCancel,
+  useSharedTokenConfirm,
+} from "@/components/remote-access/shared-token-confirm"
 import { openRemoteAccessSettings } from "@/components/remote-access/helpers"
 import {
   isLoopbackAddress,
@@ -77,6 +81,7 @@ import {
   linkStateText,
   linkTone,
   relayCommandErrorMessage,
+  srnEnableErrorMessage,
   type StatusTone,
   type Translate,
 } from "@/components/settings/remote-access/relay-text"
@@ -212,11 +217,17 @@ function Dot({ tone }: { tone: StatusTone }) {
   )
 }
 
-/** The 32px icon box of a popover row, with an optional status dot on its
- *  corner. */
+/** The 32px icon box every popover row and the header share (16px glyph),
+ *  with an optional status dot on its corner. */
+const ICON_BOX =
+  "relative grid size-8 shrink-0 place-items-center rounded-[9px] [&>svg:not([class*='size-'])]:size-4"
+
+/** The padding of every block of the popover: header, sections, footer. */
+const BLOCK = "px-3.5 py-3"
+
 function IconBox({ children, dot }: { children: ReactNode; dot?: boolean }) {
   return (
-    <span className="relative grid size-8 shrink-0 place-items-center rounded-[9px] bg-muted text-muted-foreground [&>svg:not([class*='size-'])]:size-3.5">
+    <span className={cn(ICON_BOX, "bg-muted text-muted-foreground")}>
       {children}
       {dot ? (
         <span
@@ -267,7 +278,7 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <div className="grid gap-1 border-t px-3.5 py-2.5">
+    <div className={cn("grid gap-1 border-t", BLOCK)}>
       <div className="mb-0.5 flex items-center justify-between text-[11px] font-medium text-muted-foreground">
         <span>{caption}</span>
         {meta !== undefined ? (
@@ -431,13 +442,15 @@ export function StatusBarRemoteAccess() {
   // account, ends when the sign-in is declined or lapses, and (for "turn on
   // with SpaceRing") switches SpaceRing on once the account is signed in.
   const srnSwitchCtl = useSrnSwitch(relay, refreshRelay)
+  // A browser signed in as a device confirms these with the access token.
+  const tokenConfirm = useSharedTokenConfirm()
   // Choosing the first region is Settings' dialog.
   const wantsRegion = srnSwitchCtl.choosingRegion
   const { setChoosingRegion } = srnSwitchCtl
   useEffect(() => {
     if (!wantsRegion) return
     setChoosingRegion(false)
-    openRemoteAccessSettings()
+    openRemoteAccessSettings({ chooseRegion: true })
   }, [wantsRegion, setChoosingRegion])
   const [failure, setFailure] = useState<StartFailure | null>(null)
   /** Direct access was left on, but its port is taken by something else. */
@@ -498,6 +511,12 @@ export function StatusBarRemoteAccess() {
   const openSettings = () => {
     setOpen(false)
     openRemoteAccessSettings()
+  }
+  /** Settings, with SpaceRing's region dialog open (which then turns
+   *  SpaceRing on). */
+  const chooseRegion = () => {
+    setOpen(false)
+    openRemoteAccessSettings({ chooseRegion: true })
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -574,15 +593,17 @@ export function StatusBarRemoteAccess() {
   const toggleSrn = async (enabled: boolean) => {
     // The first time on, a region is chosen first: Settings asks for it.
     if (enabled && relay?.srnRegion.selectedState === "unset") {
-      openSettings()
+      chooseRegion()
       return
     }
     setSrnBusy(true)
     try {
-      await setRelaySrnEnabled(enabled)
+      await tokenConfirm.run((...o) => setRelaySrnEnabled(enabled, ...o))
     } catch (e) {
       // The status read here may predate the region being forgotten.
-      if (enabled && isRegionUnsetError(e)) openSettings()
+      if (isSharedTokenCancel(e)) return
+      if (enabled && isRegionUnsetError(e)) chooseRegion()
+      else if (enabled) toast.error(srnEnableErrorMessage(e, st))
       else toast.error(relayCommandErrorMessage(e, st))
     } finally {
       setSrnBusy(false)
@@ -593,8 +614,11 @@ export function StatusBarRemoteAccess() {
   const toggleOwn = async (link: RelayLinkStatus, enabled: boolean) => {
     setOwnBusy(link.id)
     try {
-      await updateOwnRelay({ id: link.id, enabled })
+      await tokenConfirm.run((...o) =>
+        updateOwnRelay({ id: link.id, enabled }, ...o)
+      )
     } catch (e) {
+      if (isSharedTokenCancel(e)) return
       toast.error(relayCommandErrorMessage(e, st))
     } finally {
       setOwnBusy(null)
@@ -820,7 +844,7 @@ export function StatusBarRemoteAccess() {
       <Row
         icon={
           <IconBox>
-            <SrnRingIcon className="size-[18px]" />
+            <SrnRingIcon className="size-[15px]" />
           </IconBox>
         }
         title={
@@ -981,11 +1005,11 @@ export function StatusBarRemoteAccess() {
           align="end"
           className="w-[348px] gap-0 overflow-hidden rounded-2xl p-0"
         >
-          <div className="flex items-start gap-2.5 px-3.5 pt-3.5 pb-3">
+          <div className={cn("flex items-center gap-2.5", BLOCK)}>
             <span
               data-tone={headTone}
               className={cn(
-                "grid size-9 shrink-0 place-items-center rounded-[10px]",
+                ICON_BOX,
                 headTone === "ok" &&
                   "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
                 headTone === "warn" &&
@@ -993,21 +1017,17 @@ export function StatusBarRemoteAccess() {
                 headTone === "off" && "bg-muted text-muted-foreground"
               )}
             >
-              {problem ? (
-                <TriangleAlert className="size-[18px]" />
-              ) : (
-                <MonitorSmartphone className="size-[18px]" />
-              )}
+              {problem ? <TriangleAlert /> : <MonitorSmartphone />}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] leading-5 font-semibold">
+              <div className="text-[13px] leading-[18px] font-semibold">
                 {headline}
               </div>
               {subline ? (
                 <div
                   className={cn(
-                    "mt-px text-xs text-muted-foreground",
-                    isOff ? "leading-[18px]" : "truncate leading-[18px]"
+                    "text-[11.5px] leading-4 text-muted-foreground",
+                    !isOff && "truncate"
                   )}
                 >
                   {subline}
@@ -1018,7 +1038,7 @@ export function StatusBarRemoteAccess() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="-mt-0.5 -mr-1 shrink-0 text-muted-foreground"
+                className="-mr-1 shrink-0 text-muted-foreground"
                 aria-label={t("settings")}
                 title={t("settings")}
                 onClick={openSettings}
@@ -1058,7 +1078,7 @@ export function StatusBarRemoteAccess() {
             {directRow}
           </Section>
 
-          <div className="flex gap-2 border-t px-3.5 pt-2.5 pb-3.5">
+          <div className={cn("flex gap-2 border-t", BLOCK)}>
             {isOff ? (
               <>
                 <Button
@@ -1128,6 +1148,8 @@ export function StatusBarRemoteAccess() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {tokenConfirm.dialog}
+      {srnSwitchCtl.tokenDialog}
     </>
   )
 }
