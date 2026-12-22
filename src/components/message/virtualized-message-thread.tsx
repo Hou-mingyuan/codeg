@@ -38,20 +38,22 @@ const VIEWPORT_TOP_PROBE_PX = 4
 /** Slack (px) under which the viewport counts as scrolled to the end. */
 const VIEWPORT_END_SLACK_PX = 2
 
-/** The loader row's place among the rows virtua draws (see `hasOlder`). */
 /**
  * Each row's column: `chat-row-w`, which sizes it against the transcript's
  * whole width (the query container `MessageListView` puts on the thread), not
  * the scrollport's content box. That box is narrower by the scrollbar space
  * reserved on both sides, so `chat-content-w` here took the gutter off it a
  * second time, and a narrow transcript left the text a wide blank strip on
- * each side, inset further than the composer below it. A narrow transcript
- * (a small window, a phone) also trims the row's own padding, and the
- * scrollbar slims down there (`.chat-scroll-port` in globals.css), so the text
- * sits just inside the composer's edge instead of behind a wide margin.
+ * each side, inset further than the composer below it. A narrow conversation
+ * tab (a small window) also trims the row's own padding, so the text sits just
+ * inside the composer's edge instead of behind a wide margin; the scrollbar
+ * keeps the same look at every width. That is asked of `chat-shell`, which is
+ * there only with the window-edge gutter (see `CHAT_DOCK_PX`): a phone, a
+ * canvas card or a side panel has no gutter and keeps the full padding.
  */
-const THREAD_ROW = "mx-auto chat-row-w px-4 @max-[40rem]/chat-thread:px-1"
+const THREAD_ROW = "mx-auto chat-row-w px-4 @max-[40rem]/chat-shell:px-1"
 
+/** The loader row's place among the rows virtua draws (see `hasOlder`). */
 const LOAD_OLDER_ROW = Symbol("load-older-row")
 
 /** Room (rem, so it follows the app zoom) left above a part of a row that
